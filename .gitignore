@@ -1,0 +1,25 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.vite-out.log
+.vite-err.log
+*.local
+
+# Local data and exports
+*.xlsx
+*.xls
+*.csv
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+
+# Local tooling and generated artifacts
+.codex-logs/
+plans/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
