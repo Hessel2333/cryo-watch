@@ -80,7 +80,7 @@ function Brand() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { analysis, fileName, parseResult } = useAnalysis()
+  const { analysis, fileName, parseResult, historyBatches } = useAnalysis()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [toolbarElevated, setToolbarElevated] = useState(() => window.scrollY > 24)
 
@@ -93,8 +93,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const handleExport = async (format: ExportFormat) => {
     if (!analysis || !fileName) return
-    const { downloadBlob, exportAnalysis, exportFilename } = await import("@/lib/exportUtils")
-    downloadBlob(exportAnalysis(analysis, format), exportFilename(fileName, format))
+    const { exportAnalysis, exportFilename, saveBlob } = await import("@/lib/exportUtils")
+    await saveBlob(exportAnalysis(analysis, format), exportFilename(fileName, format))
   }
 
   return (
@@ -181,6 +181,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span>所有分析均在当前浏览器本地完成</span>
           <span className="hidden sm:inline">
             已识别 {analysis?.dataQuality.recognizedFields ?? 0} 个字段 · 忽略 {analysis?.dataQuality.ignoredRows ?? 0} 行
+            {historyBatches.length ? ` · 历史库 ${historyBatches.length} 个导入批次` : ""}
           </span>
         </footer>
       </div>

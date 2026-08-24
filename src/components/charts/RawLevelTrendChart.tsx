@@ -13,6 +13,8 @@ import { formatDate } from "@/lib/dateUtils"
 import type { LevelPoint } from "@/types/cryogen"
 import { ChartEmpty } from "@/components/charts/ChartEmpty"
 
+const LOW_ATTENTION_PERCENT = 50
+
 export function RawLevelTrendChart({ helium, nitrogen }: { helium: LevelPoint[]; nitrogen: LevelPoint[] }) {
   const option = useMemo(
     () => {
@@ -53,9 +55,9 @@ export function RawLevelTrendChart({ helium, nitrogen }: { helium: LevelPoint[];
         series[0].markLine = {
           silent: true,
           symbol: "none",
-          label: { formatter: "50%", color: CHART_COLORS.warning, position: "insideEndTop", fontSize: 11, fontWeight: 500 },
+          label: { formatter: "关注 50%", color: CHART_COLORS.warning, position: "insideEndTop", fontSize: 11, fontWeight: 500 },
           lineStyle: { color: CHART_COLORS.warning, type: "dashed", width: 1 },
-          data: [{ yAxis: 50 }],
+          data: [{ yAxis: LOW_ATTENTION_PERCENT }],
         }
       }
 
@@ -63,7 +65,7 @@ export function RawLevelTrendChart({ helium, nitrogen }: { helium: LevelPoint[];
         animation: false,
         aria: {
           enabled: true,
-          description: "液氦与液氮液位随日期变化的趋势图，黄色虚线表示百分之五十参考线。",
+          description: "液氦与液氮液位随日期变化的趋势图，黄色虚线表示百分之五十关注线。",
         },
         color: [CHART_COLORS.helium, CHART_COLORS.nitrogen],
         grid: chartGrid,

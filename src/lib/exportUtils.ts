@@ -1,4 +1,5 @@
 import { utils, write } from "xlsx"
+import { invoke, isTauri } from "@tauri-apps/api/core"
 import { formatDate, formatNumber } from "@/lib/dateUtils"
 import type { AnalysisResult } from "@/types/cryogen"
 
@@ -171,6 +172,17 @@ export function downloadBlob(blob: Blob, filename: string): void {
   anchor.click()
   anchor.remove()
   URL.revokeObjectURL(url)
+}
+
+export async function saveBlob(blob: Blob, filename: string): Promise<"cancelled" | "downloaded" | "saved"> {
+  if (!isTauri()) {
+    downloadBlob(blob, filename)
+    return "downloaded"
+  }
+
+  const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()))
+  const saved = await invoke<boolean>("save_export_file", { defaultFileName: filename, bytes })
+  return saved ? "saved" : "cancelled"
 }
 
 export function exportFilename(baseName: string, format: ExportFormat): string {

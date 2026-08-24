@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { analyzeCryogenRecords } from "@/lib/analysis"
+import { createBufferHash, HISTORY_FILE_NAME, isHistoryStoreAvailable, loadStoredHistory, saveImportToHistory, type ImportBatchSummary } from "@/lib/historyStore"
 import type { AnalysisResult, ParseResult } from "@/types/cryogen"
 
 type AnalysisContextValue = {
@@ -8,9 +9,11 @@ type AnalysisContextValue = {
   analysis: AnalysisResult | null
   isLoading: boolean
   error: string | null
+  historyBatches: ImportBatchSummary[]
   loadFile: (file: File) => Promise<void>
   loadBuffer: (buffer: ArrayBuffer, fileName: string) => Promise<void>
   selectSheet: (sheetName: string) => Promise<void>
+  reloadHistory: () => Promise<void>
   reset: () => void
 }
 
@@ -26,10 +29,50 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
   const [parseResult, setParseResult] = useState<ParseResult | null>(null)
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null)
   const [pendingBuffer, setPendingBuffer] = useState<ArrayBuffer | null>(null)
+  const [pendingFileName, setPendingFileName] = useState<string | null>(null)
+  const [pendingFileHash, setPendingFileHash] = useState<string | null>(null)
+  const [historyBatches, setHistoryBatches] = useState<ImportBatchSummary[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const parseBuffer = useCallback(async (buffer: ArrayBuffer, name: string, selectedSheet?: string) => {
+  const applyStoredHistory = useCallback(async () => {
+    if (!isHistoryStoreAvailable()) return false
+    const history = await loadStoredHistory()
+    setHistoryBatches(history.batches)
+    if (!history.parseResult) return false
+    setFileName(HISTORY_FILE_NAME)
+    setParseResult(history.parseResult)
+    setAnalysis(analyzeCryogenRecords(history.parseResult))
+    return true
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const loadInitialHistory = async () => {
+      if (!isHistoryStoreAvailable()) return
+      setIsLoading(true)
+      try {
+        const history = await loadStoredHistory()
+        if (!active) return
+        setHistoryBatches(history.batches)
+        if (history.parseResult) {
+          setFileName(HISTORY_FILE_NAME)
+          setParseResult(history.parseResult)
+          setAnalysis(analyzeCryogenRecords(history.parseResult))
+        }
+      } catch (caught) {
+        if (active) setError(`无法加载本地历史数据库：${errorMessage(caught)}`)
+      } finally {
+        if (active) setIsLoading(false)
+      }
+    }
+    void loadInitialHistory()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const parseBuffer = useCallback(async (buffer: ArrayBuffer, name: string, selectedSheet?: string, fileHash?: string) => {
     setIsLoading(true)
     setError(null)
     await Promise.resolve()
@@ -37,10 +80,30 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
       const { parseCryogenWorkbook } = await import("@/lib/excelParser")
       const parsed = parseCryogenWorkbook(buffer, selectedSheet)
       parsed.fileName = name
+      setPendingBuffer(buffer)
+      setPendingFileName(name)
+      setPendingFileHash(fileHash ?? null)
+
+      if (parsed.requiresSheetSelection) {
+        setFileName(name)
+        setParseResult(parsed)
+        setAnalysis(null)
+        return
+      }
+
+      if (isHistoryStoreAvailable() && fileHash) {
+        try {
+          await saveImportToHistory(parsed, name, fileHash)
+          const loaded = await applyStoredHistory()
+          if (loaded) return
+        } catch (storageError) {
+          setError(`已完成当前文件分析，但写入本地历史数据库失败：${errorMessage(storageError)}`)
+        }
+      }
+
       setFileName(name)
       setParseResult(parsed)
-      setPendingBuffer(buffer)
-      setAnalysis(parsed.requiresSheetSelection ? null : analyzeCryogenRecords(parsed))
+      setAnalysis(analyzeCryogenRecords(parsed))
     } catch (caught) {
       setError(errorMessage(caught))
       setAnalysis(null)
@@ -48,7 +111,7 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [applyStoredHistory])
 
   const loadFile = useCallback(
     async (file: File) => {
@@ -56,37 +119,52 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
         setError("请选择 .xlsx 或 .xls 文件。")
         return
       }
-      await parseBuffer(await file.arrayBuffer(), file.name)
+      const buffer = await file.arrayBuffer()
+      await parseBuffer(buffer, file.name, undefined, await createBufferHash(buffer))
     },
     [parseBuffer],
   )
 
   const loadBuffer = useCallback(
     async (buffer: ArrayBuffer, name: string) => {
-      await parseBuffer(buffer, name)
+      await parseBuffer(buffer, name, undefined, await createBufferHash(buffer))
     },
     [parseBuffer],
   )
 
   const selectSheet = useCallback(
     async (sheetName: string) => {
-      if (!pendingBuffer || !fileName) return
-      await parseBuffer(pendingBuffer, fileName, sheetName)
+      if (!pendingBuffer || !pendingFileName) return
+      await parseBuffer(pendingBuffer, pendingFileName, sheetName, pendingFileHash ?? undefined)
     },
-    [fileName, parseBuffer, pendingBuffer],
+    [parseBuffer, pendingBuffer, pendingFileHash, pendingFileName],
   )
+
+  const reloadHistory = useCallback(async () => {
+    setIsLoading(true)
+    setError(null)
+    try {
+      await applyStoredHistory()
+    } catch (caught) {
+      setError(`无法加载本地历史数据库：${errorMessage(caught)}`)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [applyStoredHistory])
 
   const reset = useCallback(() => {
     setFileName(null)
     setParseResult(null)
     setAnalysis(null)
     setPendingBuffer(null)
+    setPendingFileName(null)
+    setPendingFileHash(null)
     setError(null)
   }, [])
 
   const value = useMemo(
-    () => ({ fileName, parseResult, analysis, isLoading, error, loadFile, loadBuffer, selectSheet, reset }),
-    [analysis, error, fileName, isLoading, loadBuffer, loadFile, parseResult, reset, selectSheet],
+    () => ({ fileName, parseResult, analysis, isLoading, error, historyBatches, loadFile, loadBuffer, selectSheet, reloadHistory, reset }),
+    [analysis, error, fileName, historyBatches, isLoading, loadBuffer, loadFile, parseResult, reloadHistory, reset, selectSheet],
   )
 
   return <AnalysisContext.Provider value={value}>{children}</AnalysisContext.Provider>
